@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Lernglas Klasse 6</title>
+<meta name="claude:search" content="Lern-App auf Deutsch für die 6. Klasse in Berlin mit GeWi, NaWi, Mathe, Deutsch und Englisch. Man meldet sich mit Benutzername und Passwort an, bearbeitet Lernpakete mit Tipps und Erklärungen, sammelt Punkte in einem Glas und tauscht sie gegen Belohnungen, die ein Elternteil per PIN bestätigt. Violette Oberfläche mit Glas voller Murmeln, ähnlich einem Quiz mit Punktekonto.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Lernglas"><meta name="theme-color" content="#4b2fa8">
+<link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-512.png"><link rel="manifest" href="manifest.webmanifest"><meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17102e);--ink:light-dark(#1f1540,#f3efff);--soft:light-dark(#efeafc,#261b49);--line:light-dark(#d3c8f3,#4a3b80);--mut:light-dark(#5d5380,#b9aee0);--v:#4b2fa8;--vt:light-dark(#4b2fa8,#c3b2ff);--y:#ffd23f;--ok:light-dark(#0d6b45,#7fe0b0);--okb:light-dark(#d8f5e6,#113b2c);--no:light-dark(#a3223c,#ffa9b8);--nob:light-dark(#ffe3e8,#4a1626);--tip:light-dark(#fff3c4,#453a10)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:Fredoka,Nunito,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,7vw,48px)}h2{font-size:26px}h3{font-size:20px}p{margin:0}
+.in{max-width:1000px;margin:auto;padding:24px max(16px,4vw)}.nar{max-width:680px}
+.stack{display:grid;gap:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.sp{justify-content:space-between}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:46px;border:0;border-radius:14px;padding:10px 18px;background:var(--soft);font-weight:800;cursor:pointer;text-align:left}
+button.pri{background:var(--y);color:#1f1540;text-align:center}button.ln{background:none;text-decoration:underline;text-underline-offset:3px;padding-inline:4px}
+button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid var(--y);outline-offset:2px;box-shadow:0 0 0 2px #1f1540}
+input,textarea{width:100%;min-height:48px;padding:10px 14px;border:2px solid var(--line);border-radius:14px;background:var(--bg)}
+textarea{min-height:120px;resize:vertical}label{display:grid;gap:5px;font-weight:700}
+.mut{color:var(--mut)}.sm{font-size:15px}.msg{padding:12px 16px;border-radius:14px;background:var(--tip)}.msg.no{background:var(--nob);color:var(--no)}.msg.ok{background:var(--okb);color:var(--ok)}
+.hero{background:var(--v);color:#fff}.hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,300px);gap:16px;align-items:center}
+.hero svg{width:100%;max-height:340px;display:block}.hero .ln{color:#fff}.hero .big{font-size:clamp(56px,16vw,92px);color:var(--y)}
+@media(max-width:480px){.hero .in{grid-template-columns:minmax(0,1fr) 42%;gap:8px}}
+nav{display:flex;gap:4px;background:var(--v);color:#fff;padding:0 max(12px,3vw) 10px;overflow-x:auto}nav button{background:none;color:#fff;flex:none}nav button[aria-current=page]{background:#fff;color:#1f1540}
+@media(max-width:480px){nav{gap:0;padding-inline:6px}nav button{padding:8px 9px;font-size:15px}}.opt button.r,.opt button.f{opacity:1}
+.pk{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
+.pk button{display:grid;gap:6px;align-content:space-between;min-height:104px;padding:16px;color:#1f1540}
+.pk small{font-weight:700;font-size:14px}.gelb{background:#ffd76a}.mint{background:#8fe3c0}.blau{background:#a9cdff}.rosa{background:#ffb9d2}.orange{background:#ffbd8a}
+.rw{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:14px 0;border-top:2px solid var(--line)}
+.bar{height:10px;border-radius:9px;background:var(--soft);overflow:hidden;grid-column:1/-1}.bar i{display:block;height:100%;background:var(--vt)}
+.opt{display:grid;gap:10px}.opt button{width:100%;border:2px solid var(--line);background:var(--bg);font-weight:700}
+.opt button[aria-pressed=true]{border-color:var(--vt);background:var(--soft)}.opt button.r{background:var(--okb);border-color:var(--ok)}.opt button.f{background:var(--nob);border-color:var(--no);text-decoration:line-through}
+.q{font-size:clamp(21px,5vw,26px)}.pic{background:#fff;color:#1f1540;border-radius:16px;padding:8px;border:2px solid var(--line)}.pic svg{display:block;width:100%;max-height:330px}
+.lern{margin:0;padding:0;list-style:none;display:grid;gap:10px}.lern li{background:var(--soft);padding:14px 16px;border-radius:14px}
+dialog{border:0;border-radius:20px;padding:22px;width:min(92vw,420px);background:var(--bg);color:var(--ink)}dialog::backdrop{background:#120a2bcc}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 84px 46px;gap:8px}.ed button{padding:0;text-align:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main id="app"><div class="in"><h1>Lernglas</h1><p>Einen Moment …</p></div></main><dialog id="dlg"></dialog>
+<script src="inhalt.js"></script><script src="app.js"></script></body></html>
