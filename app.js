@@ -15,9 +15,9 @@ const save = () => { if (me() && view === 'lauf') me().lt = Date.now(); lokal();
 // ---------- Abgleich mit der Datenbank ----------
 let uhr = 0, laeuft = false, nochmal = false, stand = '';
 const plane = ms => { if (me()?.uid && !uhr) uhr = setTimeout(sync, ms); };
-const packe = p => JSON.stringify({ name: p.name, pin: p.pin, ev: [...p.ev].sort((a, b) => a.t - b.t || (a.i < b.i ? -1 : 1)), bel: p.bel, bt: p.bt || 0, ziel: p.ziel || '', zt: p.zt || 0, lauf: p.lauf || null, lt: p.lt || 0 });
+const packe = p => JSON.stringify({ name: p.name, pin: p.pin, ev: [...p.ev].sort((a, b) => a.t - b.t || (a.i < b.i ? -1 : 1)), bel: p.bel, bt: p.bt || 0, ziel: p.ziel || '', zt: p.zt || 0, pt: p.pt || 0, lauf: p.lauf || null, lt: p.lt || 0 });
 function misch(p, r) {
-  const da = new Set(p.ev.map(e => e.i)); p.ev.push(...r.ev.filter(e => !da.has(e.i))); p.pin = r.pin; p.name = r.name;
+  const da = new Set(p.ev.map(e => e.i)); p.ev.push(...r.ev.filter(e => !da.has(e.i))); p.name = r.name; if ((r.pt || 0) >= (p.pt || 0)) { p.pin = r.pin; p.pt = r.pt || 0; }
   if ((r.bt || 0) > (p.bt || 0)) { p.bel = r.bel; p.bt = r.bt; }
   if ((r.zt || 0) > (p.zt || 0)) { p.ziel = r.ziel; p.zt = r.zt; }
   if ((r.lt || 0) > (p.lt || 0) && view !== 'lauf') { p.lt = r.lt; if (r.lauf && paket(r.lauf.id)) p.lauf = r.lauf; else delete p.lauf; }
@@ -25,11 +25,29 @@ function misch(p, r) {
 async function sync() {
   clearTimeout(uhr); uhr = 0; const p = me(); if (!p?.uid || Cloud.uid() !== p.uid) return; if (laeuft) { nochmal = true; return; }
   laeuft = true; const vor = packe(p);
-  try { await Cloud.abgleich(p.uid, alt => { if (alt) misch(p, JSON.parse(alt)); return packe(p); }); p.sync = Date.now(); stand = 'ok'; } catch { stand = 'aus'; }
+  try { await Cloud.abgleich(p.uid, alt => { if (!alt && p.sync) throw 'weg'; if (alt) misch(p, JSON.parse(alt)); return packe(p); }); p.sync = Date.now(); stand = 'ok'; } catch (e) { stand = 'aus'; if (e === 'weg') { laeuft = false; return geloescht(p); } }
   laeuft = false; lokal();
   if (nochmal) { nochmal = false; plane(500); }
   if (p === me() && vor !== packe(p) && ['start', 'shop'].includes(view) && !dlg.open) render(); else if ($('#stand')) $('#stand').textContent = standText();
 }
+function geloescht(p) { for (const k in store.profile) if (store.profile[k] === p) delete store.profile[k]; store.an = null; lokal(); Cloud.ab(); hinweis = 'Dieses Profil wurde vom Admin gelöscht.'; view = 'login'; render(); }
+let hinweis = '';
+
+// ---------- Admin: sieht und bearbeitet alle Profile ----------
+let admin = false, alle = [], adm = null;
+const P = () => view === 'aprofil' ? adm : me();
+async function ladeAlle() {
+  try { const l = await Cloud.alle(); alle = l.map(x => { try { return { ...JSON.parse(x.d), uid: x.uid }; } catch { return null; } }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'de')); admin = true; if (adm) adm = alle.find(p => p.uid === adm.uid) || null; return true; } catch { return false; }
+}
+// Speichert dort, wo gerade gearbeitet wird: im eigenen Profil oder als Admin in einem anderen.
+async function sichere() {
+  if (view !== 'aprofil') { save(); render(); return; }
+  const p = adm; render();
+  try { await Cloud.abgleich(p.uid, alt => { if (!alt) throw 0; misch(p, JSON.parse(alt)); return packe(p); }); if (p.uid === me().uid) sync(); meldung = 'Gespeichert.'; } catch { meldung = 'Nicht gespeichert. Prüfe das Internet und versuche es noch einmal.'; }
+  if (view === 'aprofil') render();
+}
+let meldung = '';
+const woche = p => p.ev.filter(e => e.s && Date.now() - e.t < 6048e5), minuten = l => Math.round(l.reduce((s, e) => s + e.s, 0) / 60);
 const standText = () => stand === 'aus' ? 'Gerade kein Netz. Dein Stand wird abgeglichen, sobald du wieder online bist.' : me()?.sync ? 'Gespeichert, auf allen Geräten verfügbar.' : 'Wird gespeichert …';
 addEventListener('online', () => sync()); document.addEventListener('visibilitychange', () => sync()); setInterval(() => { if (!document.hidden && view !== 'lauf') sync(); }, 60000);
 const me = () => store.profile[store.an];
@@ -105,7 +123,7 @@ const zeit = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '
 // ---------- Ansichten ----------
 const V = {
   login: () => `<section class="hero"><div class="in"><div class="stack"><h1>Lernglas</h1><p>Lernen, Punkte sammeln, Belohnung aussuchen.</p></div>${glas(70, 100)}</div></section>
-  <div class="in nar stack">${warn()}${Object.values(store.profile).some(p => !p.uid) ? '<p class="msg"><b>Neu:</b> Deine Punkte sind jetzt auf allen Geräten da. Melde dich dafür einmal neu an, dein bisheriger Stand kommt mit.</p>' : ''}<form id="fl" class="stack"><h2>Anmelden</h2><label>Benutzername<input id="bn" autocomplete="username" autocapitalize="none" required value="${esc(Object.values(store.profile)[0]?.name || '')}"></label><label>Passwort<input id="pw" type="password" autocomplete="current-password" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Anmelden</button></form>
+  <div class="in nar stack">${hinweis ? `<p class="msg no">${hinweis}</p>` : ''}${warn()}${Object.values(store.profile).some(p => !p.uid) ? '<p class="msg"><b>Neu:</b> Deine Punkte sind jetzt auf allen Geräten da. Melde dich dafür einmal neu an, dein bisheriger Stand kommt mit.</p>' : ''}<form id="fl" class="stack"><h2>Anmelden</h2><label>Benutzername<input id="bn" autocomplete="username" autocapitalize="none" required value="${esc(Object.values(store.profile)[0]?.name || '')}"></label><label>Passwort<input id="pw" type="password" autocomplete="current-password" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Anmelden</button></form>
   <div class="row"><button data-a="neu">Neues Profil anlegen</button></div><p class="mut sm">Du hast schon ein Profil auf einem anderen Gerät? Dann melde dich hier einfach mit demselben Namen und Passwort an.</p></div>`,
   neu: () => `<div class="in nar stack"><h1>Neues Profil</h1><p>Das macht ihr am besten zusammen: Den Namen und das Passwort wählt das Kind, die PIN nur Mama.</p><form id="fn" class="stack"><label>Benutzername (Spitzname)<input id="nbn" autocomplete="username" autocapitalize="none" maxlength="20" required></label><label>Passwort (mindestens 6 Zeichen, sonst nirgends benutzt)<input id="npw" type="password" autocomplete="new-password" minlength="6" required></label><label>Mama-PIN (4 Ziffern)<input id="npin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Profil anlegen</button></form><button class="ln" data-a="login">Zurück</button></div>`,
   start: () => {
@@ -118,11 +136,9 @@ const V = {
   },
   shop: () => { const p = me(), pt = punkte(p); return kopf() + `<div class="in nar stack"><h1>Belohnungen</h1><p>Du hast <b>${pt} Punkte</b>. Zum Einlösen gibt Mama ihre PIN ein.</p><div>${p.bel.map(b => `<div class="rw"><div><h3>${esc(b.n)}</h3><p class="mut sm">${b.p ? b.p + ' Punkte' : 'Mama entscheidet'}</p></div>${b.p ? pt >= b.p ? `<button class="pri" data-a="kauf" data-v="${esc(b.id)}">Einlösen</button>` : `<button data-a="ziel" data-v="${esc(b.id)}" ${p.ziel === b.id ? 'disabled' : ''}>${p.ziel === b.id ? 'Dein Ziel' : 'Als Ziel'}</button>` : '<span></span>'}${b.p ? `<div class="bar"><i style="width:${Math.min(100, pt / b.p * 100)}%"></i></div>` : ''}</div>`).join('')}</div></div>`; },
   mama: () => { if (!mama) return kopf() + `<div class="in nar stack"><h1>Mama-Bereich</h1><form id="fp" class="stack"><label>Mama-PIN<input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Öffnen</button></form></div>`;
-    const p = me(), l = [...p.ev].sort((a, b) => b.t - a.t).slice(0, 40), wo = p.ev.filter(e => e.s && Date.now() - e.t < 6048e5);
-    return kopf() + `<div class="in nar stack"><h1>Mama-Bereich</h1><p>In den letzten 7 Tagen: <b>${wo.length} Pakete</b>, <b>${Math.round(wo.reduce((s, e) => s + e.s, 0) / 60)} Minuten</b> gelernt.</p>
-    <h2>Belohnungen ändern</h2><p class="mut sm">0 Punkte heißt „Mama entscheidet“.</p><form id="fb" class="stack">${p.bel.map((b, i) => `<div class="ed"><input id="bn${i}" aria-label="Belohnung" value="${esc(b.n)}" maxlength="40"><input id="bp${i}" aria-label="Punkte" inputmode="numeric" value="${b.p}"><button type="button" data-a="weg" data-v="${i}" aria-label="${esc(b.n)} löschen">×</button></div>`).join('')}<div class="row"><button type="button" data-a="plus">Belohnung hinzufügen</button><button class="pri">Speichern</button></div></form>
-    <h2>Punkte schenken oder abziehen</h2><form id="fx" class="ed" style="grid-template-columns:minmax(0,1fr) 84px auto"><input id="xg" aria-label="Grund" placeholder="z. B. Gute Note" maxlength="40" required><input id="xp" aria-label="Punkte" inputmode="text" placeholder="20" required><button class="pri" style="padding:0 16px">Buchen</button></form><p id="fehler" class="msg no" role="alert" hidden></p>
-    <h2>Verlauf</h2><div>${l.map(e => `<div class="rw"><div><b>${esc(e.n)}</b><p class="mut sm">${new Date(e.t).toLocaleDateString('de-DE')}${e.s ? `, ${Math.max(1, Math.round(e.s / 60))} min, ${e.q} % richtig` : ''}</p></div><b>${e.p > 0 ? '+' : ''}${e.p}</b></div>`).join('') || '<p class="mut">Noch kein Paket geschafft.</p>'}</div></div>`; },
+    return kopf() + `<div class="in nar stack"><h1>Mama-Bereich</h1>${pflege(me())}</div>`; },
+  admin: () => kopf() + `<div class="in stack"><div class="row sp"><h1>Admin</h1><button data-a="aneu">Aktualisieren</button></div><p>${alle.length} ${alle.length === 1 ? 'Profil' : 'Profile'}. Tippe eins an, um es zu öffnen.</p><div class="pk">${alle.map((p, i) => { const w = woche(p), z = Math.max(0, ...p.ev.map(e => e.t), p.lt || 0); return `<button class="${['gelb', 'mint', 'rosa', 'blau', 'orange'][i % 5]}" data-a="aprofil" data-v="${esc(p.uid)}"><span class="big" style="font-size:22px">${esc(p.name)}${p.uid === me().uid ? ' (du)' : ''}</span><b>${punkte(p)} Punkte</b><small>7 Tage: ${w.length} ${w.length === 1 ? 'Paket' : 'Pakete'}, ${minuten(w)} min<br>${z ? 'Zuletzt aktiv: ' + new Date(z).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Noch nicht gelernt'}</small></button>`; }).join('')}</div></div>`,
+  aprofil: () => { const p = adm; return kopf() + `<div class="in nar stack"><button class="ln" data-a="nav" data-v="admin" style="justify-self:start">Alle Profile</button><h1>${esc(p.name)}</h1><p><b>${punkte(p)} Punkte</b>${p.lauf && paket(p.lauf.id) ? `, gerade offen: ${esc(paket(p.lauf.id).t)}` : ''}</p>${meldung ? `<p class="msg ${meldung[0] === 'G' ? 'ok' : 'no'}" role="status">${meldung}</p>` : ''}${pflege(p)}<h2>Neue PIN setzen</h2><form id="fq" class="ed" style="grid-template-columns:minmax(0,1fr) auto"><input id="nq" type="password" aria-label="Neue Mama-PIN, 4 Ziffern" placeholder="4 Ziffern" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required><button class="pri" style="padding:0 16px">Setzen</button></form>${p.uid === me().uid ? '' : '<h2>Profil löschen</h2><button data-a="loesch" style="justify-self:start">Profil und alle Punkte löschen</button>'}</div>`; },
   ende: () => kopf(`<div class="stack"><h1>${ende.ok ? ende.pt ? 'Geschafft!' : 'Gut wiederholt!' : 'Noch nicht ganz'}</h1><p>${ende.q} % richtig in ${ende.min} ${ende.min === 1 ? 'Minute' : 'Minuten'}.</p>${ende.ok ? `<div class="big">+${ende.pt}</div>${ende.pt ? '' : '<p>Dieses Paket hat dir heute schon Punkte gebracht. Morgen gibt es wieder welche.</p>'}` : '<p>Für Punkte brauchst du 70 %. Lies dir die Erklärung noch einmal durch und versuch es wieder, du kennst die Fragen jetzt schon.</p>'}</div>${glas(punkte(me()), me().bel.find(b => b.id === me().ziel)?.p || 100)}`) + `<div class="in nar row"><button class="pri" data-a="nav" data-v="start">Zu den Paketen</button>${ende.ok ? '' : `<button data-a="paket" data-v="${ende.id}">Noch einmal</button>`}</div>`,
   lauf: () => {
     const l = L(), p = paket(l.id), top = `<div class="in nar stack"><div class="row sp"><button data-a="pause">Pause</button><b class="mut" id="zeit">${zeit(l.sek)}</b></div>`;
@@ -138,16 +154,24 @@ const V = {
     return top + `<div class="bar"><i style="width:${l.pos / l.q.length * 100}%"></i></div><p class="mut sm">${r2 ? 'Noch ein Versuch' : 'Aufgabe'} ${l.pos + 1} von ${l.q.length}</p><h2 class="q">${esc(it.q)}</h2>${bild(it)}${it.k === 'm' ? '<p class="mut sm">Mehrere Antworten sind richtig.</p>' : ''}${m}${f}${zu && it.k !== 'w' ? '<button class="pri" data-a="weiter">Weiter</button>' : ''}<button class="ln" data-a="hilfe">Erklärung noch einmal lesen</button></div>`;
   }
 };
+const pflege = p => { const l = [...p.ev].sort((a, b) => b.t - a.t).slice(0, 40), wo = woche(p); return `<p>In den letzten 7 Tagen: <b>${wo.length} Pakete</b>, <b>${minuten(wo)} Minuten</b> gelernt.</p>
+    <h2>Belohnungen ändern</h2><p class="mut sm">0 Punkte heißt „Mama entscheidet“.</p><form id="fb" class="stack">${p.bel.map((b, i) => `<div class="ed"><input id="bn${i}" aria-label="Belohnung" value="${esc(b.n)}" maxlength="40"><input id="bp${i}" aria-label="Punkte" inputmode="numeric" value="${b.p}"><button type="button" data-a="weg" data-v="${i}" aria-label="${esc(b.n)} löschen">×</button></div>`).join('')}<div class="row"><button type="button" data-a="plus">Belohnung hinzufügen</button><button class="pri">Speichern</button></div></form>
+    <h2>Punkte schenken oder abziehen</h2><form id="fx" class="ed" style="grid-template-columns:minmax(0,1fr) 84px auto"><input id="xg" aria-label="Grund" placeholder="z. B. Gute Note" maxlength="40" required><input id="xp" aria-label="Punkte" inputmode="text" placeholder="20" required><button class="pri" style="padding:0 16px">Buchen</button></form><p id="fehler" class="msg no" role="alert" hidden></p>
+    <h2>Verlauf</h2><div>${l.map(e => `<div class="rw"><div><b>${esc(e.n)}</b><p class="mut sm">${new Date(e.t).toLocaleDateString('de-DE')}${e.s ? `, ${Math.max(1, Math.round(e.s / 60))} min, ${e.q} % richtig` : ''}</p></div><b>${e.p > 0 ? '+' : ''}${e.p}</b></div>`).join('') || '<p class="mut">Noch kein Paket geschafft.</p>'}</div>`; };
 const warn = () => fest ? '' : '<p class="msg no">Dieser Browser speichert hier nichts dauerhaft. Bleib online, dann ist dein Stand trotzdem sicher.</p>';
-const kopf = h => `<nav aria-label="Hauptmenü" style="padding-top:10px">${[['start', 'Lernen'], ['shop', 'Belohnungen'], ['mama', 'Mama']].map(([i, n]) => `<button data-a="nav" data-v="${i}" ${view === i ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>${h ? `<section class="hero"><div class="in">${h}</div></section>` : ''}`;
-function render() { if (!me() && !['login', 'neu'].includes(view)) view = 'login'; if (view === 'lauf' && !L()) view = 'start'; app.innerHTML = V[view](); }
+const kopf = h => `<nav aria-label="Hauptmenü" style="padding-top:10px">${[['start', 'Lernen'], ['shop', 'Belohnungen'], ['mama', 'Mama'], ...(admin ? [['admin', 'Admin']] : [])].map(([i, n]) => `<button data-a="nav" data-v="${i}" ${view === i || (i === 'admin' && view === 'aprofil') ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>${h ? `<section class="hero"><div class="in">${h}</div></section>` : ''}`;
+function render() { if (view === 'aprofil' && !adm) view = 'admin'; if (['admin', 'aprofil'].includes(view) && !admin) view = 'start'; if (!me() && !['login', 'neu'].includes(view)) view = 'login'; if (view === 'lauf' && !L()) view = 'start'; app.innerHTML = V[view](); }
 const fehl = t => { const f = $('#fehler'); f.textContent = t; f.hidden = false; };
 
 // ---------- Eingaben ----------
 const A = {
   neu: () => { view = 'neu'; render(); }, login: () => { view = 'login'; render(); }, 
-  nav: v => { if (v !== 'mama') mama = false; view = v; render(); scrollTo(0, 0); },
-  raus: async () => { mama = false; await sync(); store.an = null; lokal(); Cloud.ab(); view = 'login'; render(); },
+  nav: v => { if (v !== 'mama') mama = false; meldung = ''; view = v; if (v === 'admin') { adm = null; ladeAlle().then(() => view === 'admin' && render()); } render(); scrollTo(0, 0); },
+  aneu: async (_, b) => { b.disabled = true; b.textContent = 'Lädt …'; await ladeAlle(); if (view === 'admin') render(); },
+  aprofil: v => { adm = alle.find(p => p.uid === v); meldung = ''; view = 'aprofil'; render(); scrollTo(0, 0); },
+  loesch: () => { dlg.innerHTML = `<div class="stack"><h2>${esc(adm.name)} löschen?</h2><p>Punkte, Verlauf und Belohnungen sind dann auf allen Geräten weg. Das lässt sich nicht rückgängig machen.</p><p id="kf" class="msg no" role="alert" hidden>Das hat nicht geklappt. Prüfe das Internet.</p><div class="row"><button data-a="loeschja">Endgültig löschen</button><button class="pri" data-a="zu">Abbrechen</button></div></div>`; dlg.showModal(); },
+  loeschja: async () => { try { await Cloud.loesche(adm.uid); } catch { $('#kf').hidden = false; return; } dlg.close(); adm = null; view = 'admin'; await ladeAlle(); render(); },
+  raus: async () => { mama = admin = false; alle = []; adm = null; await sync(); store.an = null; lokal(); Cloud.ab(); view = 'login'; render(); },
   fach: v => { fach = v; render(); },
   paket: v => { if (L() && L().id !== v) { dlg.innerHTML = `<div class="stack"><h2>Neues Paket starten?</h2><p>„${esc(paket(L().id).t)}“ ist noch offen. Der Stand davon geht dann verloren.</p><div class="row"><button class="pri" data-a="ja" data-v="${v}">Neu starten</button><button data-a="zu">Abbrechen</button></div></div>`; dlg.showModal(); } else if (L()) A.resume(); else starte(v); scrollTo(0, 0); },
   ja: v => { dlg.close(); starte(v); }, zu: () => dlg.close(),
@@ -163,15 +187,16 @@ const A = {
   weiter,
   ziel: v => { me().ziel = v; me().zt = Date.now(); save(); render(); },
   kauf: v => { const b = me().bel.find(x => x.id === v); dlg.innerHTML = `<form id="fk" data-v="${esc(v)}" class="stack"><h2>${esc(b.n)} einlösen?</h2><p>Das kostet ${b.p} Punkte. Mama bestätigt mit ihrer PIN.</p><label>Mama-PIN<input id="kpin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required></label><p id="kf" class="msg no" role="alert" hidden>Die PIN stimmt nicht.</p><div class="row"><button class="pri">Bestätigen</button><button type="button" data-a="zu">Abbrechen</button></div></form>`; dlg.showModal(); },
-  weg: v => { lesB(); me().bel.splice(v, 1); me().bt = Date.now(); save(); render(); },
-  plus: () => { lesB(); me().bel.push({ id: uid(), n: 'Neue Belohnung', p: 100 }); me().bt = Date.now(); save(); render(); }
+  weg: v => { lesB(); P().bel.splice(v, 1); P().bt = Date.now(); sichere(); },
+  plus: () => { lesB(); P().bel.push({ id: uid(), n: 'Neue Belohnung', p: 100 }); P().bt = Date.now(); sichere(); }
 };
-const lesB = () => me().bel.forEach((b, i) => { b.n = $('#bn' + i).value.trim() || b.n; b.p = Math.max(0, parseInt($('#bp' + i).value) || 0); });
+const lesB = () => P().bel.forEach((b, i) => { b.n = $('#bn' + i).value.trim() || b.n; b.p = Math.max(0, parseInt($('#bp' + i).value) || 0); });
 addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v, b); });
 addEventListener('input', e => { if (['wort', 'ant'].includes(e.target.id) && L()) { L().text = e.target.value; save(); } });
 const netz = e => e.code === 'auth/network-request-failed';
 const warte = (f, an) => { const b = f.querySelector('.pri'); b.disabled = !!an; b.dataset.t ||= b.textContent; b.textContent = an ? 'Moment …' : b.dataset.t; };
-const rein = k => { store.an = k; lokal(); view = 'start'; render(); scrollTo(0, 0); sync(); };
+const rein = k => { store.an = k; lokal(); view = 'start'; render(); scrollTo(0, 0); hinweis = ''; sync(); pruefeAdmin(); };
+const pruefeAdmin = async () => { if (await ladeAlle() && view === 'start' && !dlg.open) render(); };
 const S = {
   async fl(f) {
     const n = $('#bn').value.trim(), k = key(n), pw = $('#pw').value, [h, c] = await Promise.all([hash(k + '|' + pw), hash('cloud|' + k + '|' + pw)]), l = store.profile[k], passt = l?.pw === h;
@@ -183,7 +208,7 @@ const S = {
     }
     if (!uid) { warte(f, 0); return fehl('Name oder Passwort stimmt nicht.'); }
     const neu = !l || (l.uid && l.uid !== uid) || (!passt && !l.uid), p = neu ? { name: n, pin: '', ev: [], bel: BELOHNUNGEN.map(b => ({ ...b })), bt: 0, ziel: 'acai' } : l;
-    if (neu) try { await Cloud.abgleich(uid, alt => { if (!alt) throw 0; misch(p, JSON.parse(alt)); return alt; }); } catch { warte(f, 0); return fehl('Dein Profil konnte nicht geladen werden. Versuche es gleich noch einmal.'); }
+    if (neu) try { p.sync = 1; await Cloud.abgleich(uid, alt => { if (!alt) throw 'weg'; misch(p, JSON.parse(alt)); return alt; }); } catch (e) { warte(f, 0); return fehl(e === 'weg' ? 'Zu diesem Namen gibt es kein Profil mehr. Lege ein neues mit einem anderen Namen an.' : 'Dein Profil konnte nicht geladen werden. Versuche es gleich noch einmal.'); }
     p.pw = h; p.uid = uid; store.profile[k] = p; rein(k);
   },
   async fn(f) {
@@ -195,12 +220,13 @@ const S = {
   async fp() { if (await hash(store.an + '|pin|' + $('#pin').value) !== me().pin) return fehl('Die PIN stimmt nicht.'); mama = true; render(); },
   async fk(f) { if (await hash(store.an + '|pin|' + $('#kpin').value) !== me().pin) { $('#kf').hidden = false; return; } const b = me().bel.find(x => x.id === f.dataset.v); if (punkte(me()) >= b.p) me().ev.push({ i: uid(), t: Date.now(), k: 'kauf', n: 'Eingelöst: ' + b.n, p: -b.p }); save(); dlg.close(); render(); },
   ft() { L().text = $('#ant').value; pruefe(L().text); if (L()?.z === 'tipp') $('#ant')?.focus(); },
-  fb() { lesB(); me().bt = Date.now(); save(); render(); },
-  fx() { const n = parseInt($('#xp').value); if (!n) return fehl('Bitte eine Zahl eingeben, zum Abziehen mit Minus davor.'); me().ev.push({ i: uid(), t: Date.now(), k: 'mama', n: $('#xg').value.trim(), p: n }); save(); render(); },
+  fb() { lesB(); P().bt = Date.now(); sichere(); },
+  async fq() { adm.pin = await hash(key(adm.name) + '|pin|' + $('#nq').value); adm.pt = Date.now(); sichere(); },
+  fx() { const n = parseInt($('#xp').value); if (!n) return fehl('Bitte eine Zahl eingeben, zum Abziehen mit Minus davor.'); P().ev.push({ i: uid(), t: Date.now(), k: 'mama', n: $('#xg').value.trim(), p: n }); sichere(); },
 };
 addEventListener('submit', e => { e.preventDefault(); S[e.target.id]?.(e.target); });
 if (me() && !me().uid) { store.an = null; lokal(); }
 render();
 // Ist die Online-Anmeldung abgelaufen, einmal neu anmelden. Der Stand bleibt auf dem Gerät.
-Cloud.bereit.then(() => { if (me() && Cloud.uid() !== me().uid) { store.an = null; lokal(); view = 'login'; render(); } else sync(); });
+Cloud.bereit.then(() => { if (me() && Cloud.uid() !== me().uid) { store.an = null; lokal(); view = 'login'; render(); } else if (me()) { sync(); pruefeAdmin(); } });
 }
