@@ -9,7 +9,29 @@ const KEY = 'lernglas1', VOLL = 10, WDH = 5, GRENZE = 0.7;
 // ---------- Speicher: Profile auf diesem Gerät ----------
 let store = { profile: {}, an: null }, fest = true;
 try { store = JSON.parse(localStorage.getItem(KEY)) || store; localStorage.setItem(KEY, JSON.stringify(store)); } catch { fest = false; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); fest = true; } catch { fest = false; } };
+const lokal = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); fest = true; } catch { fest = false; } };
+const save = () => { if (me() && view === 'lauf') me().lt = Date.now(); lokal(); plane(view === 'lauf' ? 15000 : 1500); };
+
+// ---------- Abgleich mit der Datenbank ----------
+let uhr = 0, laeuft = false, nochmal = false, stand = '';
+const plane = ms => { if (me()?.uid && !uhr) uhr = setTimeout(sync, ms); };
+const packe = p => JSON.stringify({ name: p.name, pin: p.pin, ev: [...p.ev].sort((a, b) => a.t - b.t || (a.i < b.i ? -1 : 1)), bel: p.bel, bt: p.bt || 0, ziel: p.ziel || '', zt: p.zt || 0, lauf: p.lauf || null, lt: p.lt || 0 });
+function misch(p, r) {
+  const da = new Set(p.ev.map(e => e.i)); p.ev.push(...r.ev.filter(e => !da.has(e.i))); p.pin = r.pin; p.name = r.name;
+  if ((r.bt || 0) > (p.bt || 0)) { p.bel = r.bel; p.bt = r.bt; }
+  if ((r.zt || 0) > (p.zt || 0)) { p.ziel = r.ziel; p.zt = r.zt; }
+  if ((r.lt || 0) > (p.lt || 0) && view !== 'lauf') { p.lt = r.lt; if (r.lauf && paket(r.lauf.id)) p.lauf = r.lauf; else delete p.lauf; }
+}
+async function sync() {
+  clearTimeout(uhr); uhr = 0; const p = me(); if (!p?.uid || Cloud.uid() !== p.uid) return; if (laeuft) { nochmal = true; return; }
+  laeuft = true; const vor = packe(p);
+  try { await Cloud.abgleich(p.uid, alt => { if (alt) misch(p, JSON.parse(alt)); return packe(p); }); p.sync = Date.now(); stand = 'ok'; } catch { stand = 'aus'; }
+  laeuft = false; lokal();
+  if (nochmal) { nochmal = false; plane(500); }
+  if (p === me() && vor !== packe(p) && ['start', 'shop'].includes(view) && !dlg.open) render(); else if ($('#stand')) $('#stand').textContent = standText();
+}
+const standText = () => stand === 'aus' ? 'Gerade kein Netz. Dein Stand wird abgeglichen, sobald du wieder online bist.' : me()?.sync ? 'Gespeichert, auf allen Geräten verfügbar.' : 'Wird gespeichert …';
+addEventListener('online', () => sync()); document.addEventListener('visibilitychange', () => sync()); setInterval(() => { if (!document.hidden && view !== 'lauf') sync(); }, 60000);
 const me = () => store.profile[store.an];
 const key = n => n.trim().toLowerCase();
 async function hash(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('lernglas|' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
@@ -46,7 +68,7 @@ const mixAnders = a => { let b; do b = mix(a); while (b.join() === a.join()); re
 function starte(id) {
   const p = paket(id);
   const it = p.neu ? p.neu.map((f, i) => mach(f(), i)) : [...mix(p.auf.filter(a => a.k !== 'w')), ...p.auf.filter(a => a.k === 'w')].map(a => mach(a));
-  me().lauf = { id, it, q: it.map((_, i) => i), pos: 0, ok: 0, falsch: 0, n: it.filter(a => a.k !== 'w').length, sek: 0, lern: true, v: 0, z: null };
+  me().lt = Date.now(); me().lauf = { id, it, q: it.map((_, i) => i), pos: 0, ok: 0, falsch: 0, n: it.filter(a => a.k !== 'w').length, sek: 0, lern: true, v: 0, z: null };
   neuFrage(); save(); view = 'lauf'; render();
 }
 const L = () => me().lauf;
@@ -73,7 +95,7 @@ function fertig() {
   const p = me(), l = p.lauf, q = l.ok / l.n, ok = q >= GRENZE, pt = ok ? wert(l.id) : 0;
   if (ok) p.ev.push({ i: uid(), t: Date.now(), k: l.id, n: paket(l.id).t, p: pt, s: l.sek, q: Math.round(q * 100) });
   ende = { ok, pt, q: Math.round(q * 100), id: l.id, min: Math.max(1, Math.round(l.sek / 60)) };
-  delete p.lauf; save(); view = 'ende'; render(); scrollTo(0, 0);
+  delete p.lauf; save(); view = 'ende'; sync(); render(); scrollTo(0, 0);
 }
 let aktiv = Date.now();
 for (const e of ['pointerdown', 'keydown', 'scroll']) addEventListener(e, () => aktiv = Date.now(), { passive: true });
@@ -83,20 +105,18 @@ const zeit = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '
 // ---------- Ansichten ----------
 const V = {
   login: () => `<section class="hero"><div class="in"><div class="stack"><h1>Lernglas</h1><p>Lernen, Punkte sammeln, Belohnung aussuchen.</p></div>${glas(70, 100)}</div></section>
-  <div class="in nar stack">${warn()}<form id="fl" class="stack"><h2>Anmelden</h2><label>Benutzername<input id="bn" autocomplete="username" autocapitalize="none" required value="${esc(Object.values(store.profile)[0]?.name || '')}"></label><label>Passwort<input id="pw" type="password" autocomplete="current-password" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Anmelden</button></form>
-  <div class="row"><button data-a="neu">Neues Profil anlegen</button><button data-a="codein">Von anderem Gerät übernehmen</button></div></div>`,
-  neu: () => `<div class="in nar stack"><h1>Neues Profil</h1><p>Das macht ihr am besten zusammen: Den Namen und das Passwort wählt das Kind, die PIN nur Mama.</p><form id="fn" class="stack"><label>Benutzername (Spitzname)<input id="nbn" autocomplete="username" autocapitalize="none" maxlength="20" required></label><label>Passwort (eins, das sonst nirgends benutzt wird)<input id="npw" type="password" autocomplete="new-password" minlength="4" required></label><label>Mama-PIN (4 Ziffern)<input id="npin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Profil anlegen</button></form><button class="ln" data-a="login">Zurück</button></div>`,
+  <div class="in nar stack">${warn()}${Object.values(store.profile).some(p => !p.uid) ? '<p class="msg"><b>Neu:</b> Deine Punkte sind jetzt auf allen Geräten da. Melde dich dafür einmal neu an, dein bisheriger Stand kommt mit.</p>' : ''}<form id="fl" class="stack"><h2>Anmelden</h2><label>Benutzername<input id="bn" autocomplete="username" autocapitalize="none" required value="${esc(Object.values(store.profile)[0]?.name || '')}"></label><label>Passwort<input id="pw" type="password" autocomplete="current-password" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Anmelden</button></form>
+  <div class="row"><button data-a="neu">Neues Profil anlegen</button></div><p class="mut sm">Du hast schon ein Profil auf einem anderen Gerät? Dann melde dich hier einfach mit demselben Namen und Passwort an.</p></div>`,
+  neu: () => `<div class="in nar stack"><h1>Neues Profil</h1><p>Das macht ihr am besten zusammen: Den Namen und das Passwort wählt das Kind, die PIN nur Mama.</p><form id="fn" class="stack"><label>Benutzername (Spitzname)<input id="nbn" autocomplete="username" autocapitalize="none" maxlength="20" required></label><label>Passwort (mindestens 6 Zeichen, sonst nirgends benutzt)<input id="npw" type="password" autocomplete="new-password" minlength="6" required></label><label>Mama-PIN (4 Ziffern)<input id="npin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Profil anlegen</button></form><button class="ln" data-a="login">Zurück</button></div>`,
   start: () => {
     const p = me(), pt = punkte(p), z = p.bel.find(b => b.id === p.ziel && b.p) || p.bel.find(b => b.p), rest = z ? z.p - pt : 0;
     return kopf(`<div><h1>Hallo ${esc(p.name)}</h1><div class="big">${pt}</div><p><b>Punkte im Glas.</b> ${z ? rest > 0 ? `Noch ${rest} bis: ${esc(z.n)}` : `Genug für: ${esc(z.n)}!` : ''}</p></div>${glas(pt, z?.p)}`) +
     `<div class="in stack">${warn()}${p.lauf ? `<div class="msg row sp"><span>Du bist noch mitten in „${esc(paket(p.lauf.id).t)}“.</span><button class="pri" data-a="resume">Weitermachen</button></div>` : ''}
     <div class="row sp"><h2>Lernpakete</h2><p class="mut sm">etwa 20 Minuten, ${VOLL} Punkte</p></div>
     <div class="row">${[['alle', 'Alle'], ['test', 'Klassenarbeit'], ...FAECHER.map(f => [f.id, f.name])].map(([i, n]) => `<button data-a="fach" data-v="${i}" aria-pressed="${fach === i}" ${fach === i ? 'class="pri"' : ''}>${n}</button>`).join('')}</div>
-    <div class="pk">${FAECHER.flatMap(f => f.pakete.filter(k => fach === 'alle' || fach === f.id || (fach === 'test' && k.test)).map(k => { const w = wert(k.id); return `<button class="${f.farbe}" data-a="paket" data-v="${k.id}"><small>${f.name}${k.test ? ' · Klassenarbeit' : ''}</small><span class="big" style="font-size:20px">${k.t}</span><small>${w === VOLL ? 'Neu: 10 Punkte' : w ? 'Wiederholen: 5 Punkte' : 'Heute geschafft'}</small></button>`; })).join('')}</div><button class="ln" data-a="raus">Abmelden</button></div>`;
+    <div class="pk">${FAECHER.flatMap(f => f.pakete.filter(k => fach === 'alle' || fach === f.id || (fach === 'test' && k.test)).map(k => { const w = wert(k.id); return `<button class="${f.farbe}" data-a="paket" data-v="${k.id}"><small>${f.name}${k.test ? ' · Klassenarbeit' : ''}</small><span class="big" style="font-size:20px">${k.t}</span><small>${w === VOLL ? 'Neu: 10 Punkte' : w ? 'Wiederholen: 5 Punkte' : 'Heute geschafft'}</small></button>`; })).join('')}</div><p class="mut sm" id="stand" role="status">${standText()}</p><button class="ln" data-a="raus" style="justify-self:start">Abmelden</button></div>`;
   },
   shop: () => { const p = me(), pt = punkte(p); return kopf() + `<div class="in nar stack"><h1>Belohnungen</h1><p>Du hast <b>${pt} Punkte</b>. Zum Einlösen gibt Mama ihre PIN ein.</p><div>${p.bel.map(b => `<div class="rw"><div><h3>${esc(b.n)}</h3><p class="mut sm">${b.p ? b.p + ' Punkte' : 'Mama entscheidet'}</p></div>${b.p ? pt >= b.p ? `<button class="pri" data-a="kauf" data-v="${esc(b.id)}">Einlösen</button>` : `<button data-a="ziel" data-v="${esc(b.id)}" ${p.ziel === b.id ? 'disabled' : ''}>${p.ziel === b.id ? 'Dein Ziel' : 'Als Ziel'}</button>` : '<span></span>'}${b.p ? `<div class="bar"><i style="width:${Math.min(100, pt / b.p * 100)}%"></i></div>` : ''}</div>`).join('')}</div></div>`; },
-  geraet: () => kopf() + `<div class="in nar stack"><h1>Anderes Gerät</h1><p>Die Punkte liegen auf diesem Gerät. Mit dem Code nimmst du sie mit. Doppelt gezählt wird dabei nichts, und der Code ist auch deine Sicherung.</p><h2>1. Code hier kopieren</h2><textarea id="code" readonly>${esc(code())}</textarea><button class="pri" data-a="copy">Code kopieren</button><h2>2. Auf dem anderen Gerät einfügen</h2><p>Dort beim Anmelden „Von anderem Gerät übernehmen“ tippen. Bist du dort schon angemeldet, füge ihn hier ein:</p>${einForm()}</div>`,
-  codein: () => `<div class="in nar stack"><h1>Von anderem Gerät übernehmen</h1><p>Füge den Code ein, den du auf dem anderen Gerät kopiert hast. Danach meldest du dich mit demselben Namen und Passwort an.</p>${einForm()}<button class="ln" data-a="login">Zurück</button></div>`,
   mama: () => { if (!mama) return kopf() + `<div class="in nar stack"><h1>Mama-Bereich</h1><form id="fp" class="stack"><label>Mama-PIN<input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Öffnen</button></form></div>`;
     const p = me(), l = [...p.ev].sort((a, b) => b.t - a.t).slice(0, 40), wo = p.ev.filter(e => e.s && Date.now() - e.t < 6048e5);
     return kopf() + `<div class="in nar stack"><h1>Mama-Bereich</h1><p>In den letzten 7 Tagen: <b>${wo.length} Pakete</b>, <b>${Math.round(wo.reduce((s, e) => s + e.s, 0) / 60)} Minuten</b> gelernt.</p>
@@ -118,29 +138,16 @@ const V = {
     return top + `<div class="bar"><i style="width:${l.pos / l.q.length * 100}%"></i></div><p class="mut sm">${r2 ? 'Noch ein Versuch' : 'Aufgabe'} ${l.pos + 1} von ${l.q.length}</p><h2 class="q">${esc(it.q)}</h2>${bild(it)}${it.k === 'm' ? '<p class="mut sm">Mehrere Antworten sind richtig.</p>' : ''}${m}${f}${zu && it.k !== 'w' ? '<button class="pri" data-a="weiter">Weiter</button>' : ''}<button class="ln" data-a="hilfe">Erklärung noch einmal lesen</button></div>`;
   }
 };
-const einForm = () => `<form id="fc" class="stack"><label>Code<textarea id="cin" required></textarea></label><p id="fehler" class="msg no" role="alert" hidden></p><button class="pri">Übernehmen</button></form>`;
-const warn = () => fest ? '' : '<p class="msg no">Dieser Browser speichert hier nichts dauerhaft. Hol dir nach dem Lernen unter „Geräte“ den Code, sonst sind die Punkte weg.</p>';
-const kopf = h => `<nav aria-label="Hauptmenü" style="padding-top:10px">${[['start', 'Lernen'], ['shop', 'Belohnungen'], ['geraet', 'Geräte'], ['mama', 'Mama']].map(([i, n]) => `<button data-a="nav" data-v="${i}" ${view === i ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>${h ? `<section class="hero"><div class="in">${h}</div></section>` : ''}`;
-function render() { if (!me() && !['login', 'neu', 'codein'].includes(view)) view = 'login'; if (view === 'lauf' && !L()) view = 'start'; app.innerHTML = V[view](); }
+const warn = () => fest ? '' : '<p class="msg no">Dieser Browser speichert hier nichts dauerhaft. Bleib online, dann ist dein Stand trotzdem sicher.</p>';
+const kopf = h => `<nav aria-label="Hauptmenü" style="padding-top:10px">${[['start', 'Lernen'], ['shop', 'Belohnungen'], ['mama', 'Mama']].map(([i, n]) => `<button data-a="nav" data-v="${i}" ${view === i ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>${h ? `<section class="hero"><div class="in">${h}</div></section>` : ''}`;
+function render() { if (!me() && !['login', 'neu'].includes(view)) view = 'login'; if (view === 'lauf' && !L()) view = 'start'; app.innerHTML = V[view](); }
 const fehl = t => { const f = $('#fehler'); f.textContent = t; f.hidden = false; };
-
-// ---------- Gerätewechsel ----------
-const code = () => { const { lauf, ...p } = me(); let s = ''; for (const b of new TextEncoder().encode(JSON.stringify(p))) s += String.fromCharCode(b); return 'LG1.' + btoa(s); };
-function nimm(c) {
-  const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(c.replace(/\s/g, '').replace(/^LG1\./, '')), x => x.charCodeAt(0))));
-  if (typeof p.name !== 'string' || typeof p.pw !== 'string' || !Array.isArray(p.ev) || !Array.isArray(p.bel)) throw 0;
-  const ev = p.ev.map(e => ({ i: String(e.i), t: +e.t || 0, k: String(e.k), n: String(e.n), p: +e.p || 0, ...(e.s ? { s: +e.s, q: +e.q || 0 } : {}) })), bel = p.bel.map(b => ({ id: String(b.id), n: String(b.n), p: +b.p || 0 }));
-  const k = key(p.name), a = store.profile[k];
-  if (!a) store.profile[k] = { name: p.name, pw: p.pw, pin: String(p.pin), ev, bel, bt: +p.bt || 0, ziel: p.ziel };
-  else { if (a.pw !== p.pw) throw 1; const da = new Set(a.ev.map(e => e.i)); a.ev.push(...ev.filter(e => !da.has(e.i))); if ((+p.bt || 0) > a.bt) { a.bel = bel; a.bt = +p.bt; } }
-  save(); return k;
-}
 
 // ---------- Eingaben ----------
 const A = {
-  neu: () => { view = 'neu'; render(); }, login: () => { view = 'login'; render(); }, codein: () => { view = 'codein'; render(); },
+  neu: () => { view = 'neu'; render(); }, login: () => { view = 'login'; render(); }, 
   nav: v => { if (v !== 'mama') mama = false; view = v; render(); scrollTo(0, 0); },
-  raus: () => { mama = false; store.an = null; save(); view = 'login'; render(); },
+  raus: async () => { mama = false; await sync(); store.an = null; lokal(); Cloud.ab(); view = 'login'; render(); },
   fach: v => { fach = v; render(); },
   paket: v => { if (L() && L().id !== v) { dlg.innerHTML = `<div class="stack"><h2>Neues Paket starten?</h2><p>„${esc(paket(L().id).t)}“ ist noch offen. Der Stand davon geht dann verloren.</p><div class="row"><button class="pri" data-a="ja" data-v="${v}">Neu starten</button><button data-a="zu">Abbrechen</button></div></div>`; dlg.showModal(); } else if (L()) A.resume(); else starte(v); scrollTo(0, 0); },
   ja: v => { dlg.close(); starte(v); }, zu: () => dlg.close(),
@@ -154,26 +161,46 @@ const A = {
   wtipp: () => { L().text = $('#wort').value; L().v = 1; render(); },
   wok: () => { const t = $('#wort').value.trim(); if (t.length < 15) return fehl('Schreib erst selbst etwas auf, mindestens einen kurzen Satz.'); L().text = t; L().z = 'w'; save(); render(); },
   weiter,
-  ziel: v => { me().ziel = v; save(); render(); },
+  ziel: v => { me().ziel = v; me().zt = Date.now(); save(); render(); },
   kauf: v => { const b = me().bel.find(x => x.id === v); dlg.innerHTML = `<form id="fk" data-v="${esc(v)}" class="stack"><h2>${esc(b.n)} einlösen?</h2><p>Das kostet ${b.p} Punkte. Mama bestätigt mit ihrer PIN.</p><label>Mama-PIN<input id="kpin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required></label><p id="kf" class="msg no" role="alert" hidden>Die PIN stimmt nicht.</p><div class="row"><button class="pri">Bestätigen</button><button type="button" data-a="zu">Abbrechen</button></div></form>`; dlg.showModal(); },
-  copy: async (_, b) => { try { await navigator.clipboard.writeText($('#code').value); b.textContent = 'Kopiert'; } catch { $('#code').select(); b.textContent = 'Markiert, jetzt kopieren'; } },
   weg: v => { lesB(); me().bel.splice(v, 1); me().bt = Date.now(); save(); render(); },
   plus: () => { lesB(); me().bel.push({ id: uid(), n: 'Neue Belohnung', p: 100 }); me().bt = Date.now(); save(); render(); }
 };
 const lesB = () => me().bel.forEach((b, i) => { b.n = $('#bn' + i).value.trim() || b.n; b.p = Math.max(0, parseInt($('#bp' + i).value) || 0); });
 addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v, b); });
 addEventListener('input', e => { if (['wort', 'ant'].includes(e.target.id) && L()) { L().text = e.target.value; save(); } });
+const netz = e => e.code === 'auth/network-request-failed';
+const warte = (f, an) => { const b = f.querySelector('.pri'); b.disabled = !!an; b.dataset.t ||= b.textContent; b.textContent = an ? 'Moment …' : b.dataset.t; };
+const rein = k => { store.an = k; lokal(); view = 'start'; render(); scrollTo(0, 0); sync(); };
 const S = {
-  async fl() { const p = store.profile[key($('#bn').value)]; if (!p || p.pw !== await hash(key(p.name) + '|' + $('#pw').value)) return fehl('Name oder Passwort stimmt nicht. Auf einem neuen Gerät musst du erst dein Profil übernehmen.'); store.an = key(p.name); save(); view = 'start'; render(); },
-  async fn() { const n = $('#nbn').value.trim(), k = key(n); if (!k) return fehl('Bitte einen Namen eingeben.'); if (store.profile[k]) return fehl('Diesen Namen gibt es hier schon.'); const [pw, pin] = await Promise.all([hash(k + '|' + $('#npw').value), hash(k + '|pin|' + $('#npin').value)]); store.profile[k] = { name: n, pw, pin, ev: [], bel: BELOHNUNGEN.map(b => ({ ...b })), bt: 0, ziel: 'acai' }; store.an = k; save(); view = 'start'; render(); },
+  async fl(f) {
+    const n = $('#bn').value.trim(), k = key(n), pw = $('#pw').value, [h, c] = await Promise.all([hash(k + '|' + pw), hash('cloud|' + k + '|' + pw)]), l = store.profile[k], passt = l?.pw === h;
+    if (!k) return; warte(f, 1);
+    let uid; try { uid = await Cloud.anmelden(k, c); } catch (e) {
+      if (netz(e)) { if (passt && l.uid) return rein(k); warte(f, 0); return fehl('Keine Verbindung. Bitte prüfe das Internet und versuche es noch einmal.'); }
+      if (e.code === 'auth/too-many-requests') { warte(f, 0); return fehl('Zu viele Versuche. Warte ein paar Minuten.'); }
+      if (passt && !l.uid) try { uid = await Cloud.anlegen(k, c); } catch (x) { warte(f, 0); return fehl(x.code === 'auth/email-already-in-use' ? 'Dieses Profil gibt es online schon mit einem anderen Passwort.' : 'Das hat gerade nicht geklappt. Versuche es gleich noch einmal.'); }
+    }
+    if (!uid) { warte(f, 0); return fehl('Name oder Passwort stimmt nicht.'); }
+    const neu = !l || (l.uid && l.uid !== uid) || (!passt && !l.uid), p = neu ? { name: n, pin: '', ev: [], bel: BELOHNUNGEN.map(b => ({ ...b })), bt: 0, ziel: 'acai' } : l;
+    if (neu) try { await Cloud.abgleich(uid, alt => { if (!alt) throw 0; misch(p, JSON.parse(alt)); return alt; }); } catch { warte(f, 0); return fehl('Dein Profil konnte nicht geladen werden. Versuche es gleich noch einmal.'); }
+    p.pw = h; p.uid = uid; store.profile[k] = p; rein(k);
+  },
+  async fn(f) {
+    const n = $('#nbn').value.trim(), k = key(n), pw = $('#npw').value; if (!k) return fehl('Bitte einen Namen eingeben.');
+    const [h, c, pin] = await Promise.all([hash(k + '|' + pw), hash('cloud|' + k + '|' + pw), hash(k + '|pin|' + $('#npin').value)]); warte(f, 1);
+    let uid; try { uid = await Cloud.anlegen(k, c); } catch (e) { warte(f, 0); return fehl(e.code === 'auth/email-already-in-use' ? 'Diesen Namen gibt es schon. Nimm einen anderen, zum Beispiel mit einer Zahl.' : netz(e) ? 'Keine Verbindung. Zum Anlegen brauchst du Internet.' : 'Das hat gerade nicht geklappt. Versuche es gleich noch einmal.'); }
+    store.profile[k] = { name: n, pw: h, uid, pin, ev: [], bel: BELOHNUNGEN.map(b => ({ ...b })), bt: 0, ziel: 'acai' }; rein(k);
+  },
   async fp() { if (await hash(store.an + '|pin|' + $('#pin').value) !== me().pin) return fehl('Die PIN stimmt nicht.'); mama = true; render(); },
   async fk(f) { if (await hash(store.an + '|pin|' + $('#kpin').value) !== me().pin) { $('#kf').hidden = false; return; } const b = me().bel.find(x => x.id === f.dataset.v); if (punkte(me()) >= b.p) me().ev.push({ i: uid(), t: Date.now(), k: 'kauf', n: 'Eingelöst: ' + b.n, p: -b.p }); save(); dlg.close(); render(); },
   ft() { L().text = $('#ant').value; pruefe(L().text); if (L()?.z === 'tipp') $('#ant')?.focus(); },
   fb() { lesB(); me().bt = Date.now(); save(); render(); },
   fx() { const n = parseInt($('#xp').value); if (!n) return fehl('Bitte eine Zahl eingeben, zum Abziehen mit Minus davor.'); me().ev.push({ i: uid(), t: Date.now(), k: 'mama', n: $('#xg').value.trim(), p: n }); save(); render(); },
-  fc() { try { const k = nimm($('#cin').value); if (me() && store.an === k) { view = 'start'; } else { view = 'login'; } render(); if (view === 'login') $('#bn').value = store.profile[k].name; } catch (x) { fehl(x === 1 ? 'Diesen Namen gibt es hier schon mit einem anderen Passwort.' : 'Der Code ist unvollständig. Kopiere ihn bitte noch einmal ganz.'); } }
 };
 addEventListener('submit', e => { e.preventDefault(); S[e.target.id]?.(e.target); });
-if (me()?.lauf) view = 'start';
+if (me() && !me().uid) { store.an = null; lokal(); }
 render();
+// Ist die Online-Anmeldung abgelaufen, einmal neu anmelden. Der Stand bleibt auf dem Gerät.
+Cloud.bereit.then(() => { if (me() && Cloud.uid() !== me().uid) { store.an = null; lokal(); view = 'login'; render(); } else sync(); });
 }
