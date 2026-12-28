@@ -35,8 +35,21 @@ const FACHBILD = {
   nawi: '<path d="M10 40q0-22 22-22t22 22q0 14-22 14t-22-14z" fill="#3fa968"/><circle cx="19" cy="19" r="9" fill="#3fa968"/><circle cx="45" cy="19" r="9" fill="#3fa968"/><circle cx="19" cy="18" r="5.5" fill="#fff"/><circle cx="45" cy="18" r="5.5" fill="#fff"/><circle cx="20" cy="18" r="2.8" fill="#2b2049"/><circle cx="44" cy="18" r="2.8" fill="#2b2049"/><path d="M18 38q14 11 28 0" fill="none" stroke="#2b2049" stroke-width="3" stroke-linecap="round"/>',
   mathe: '<path d="M8 54V12L50 54Z" fill="#fff" stroke="#2b2049" stroke-width="3" stroke-linejoin="round"/><path d="M18 44V35L27 44Z" fill="#a9cdff" stroke="#2b2049" stroke-width="2.5"/><path d="M44 10v16M36 18h16" stroke="#e0405e" stroke-width="5" stroke-linecap="round"/>',
   deutsch: '<path d="M32 18Q20 9 6 13V50Q20 46 32 54Q44 46 58 50V13Q44 9 32 18Z" fill="#fff" stroke="#2b2049" stroke-width="3" stroke-linejoin="round"/><path d="M32 18V54M13 23q7-1 13 3M13 32q7-1 13 3M38 26q6-4 13-3M38 35q6-4 13-3" fill="none" stroke="#2b2049" stroke-width="2.5" stroke-linecap="round"/>',
-  englisch: '<path d="M8 12h36a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H24L13 50V40H8a5 5 0 0 1-5-5V17a5 5 0 0 1 5-5z" fill="#fff" stroke="#2b2049" stroke-width="3" stroke-linejoin="round"/><text x="26" y="33" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="600" font-size="20" fill="#d9480f">Hi!</text>'
+  englisch: '<path d="M8 12h36a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H24L13 50V40H8a5 5 0 0 1-5-5V17a5 5 0 0 1 5-5z" fill="#fff" stroke="#2b2049" stroke-width="3" stroke-linejoin="round"/><text x="26" y="33" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="600" font-size="20" fill="#d9480f">Hi!</text>',
+  musik: '<path d="M22 48V14L52 8V42" fill="none" stroke="#2b2049" stroke-width="5"/><path d="M22 14L52 8V17L22 23Z" fill="#2b2049"/><ellipse cx="15" cy="49" rx="9" ry="7" fill="#8a5be0" stroke="#2b2049" stroke-width="3"/><ellipse cx="45" cy="43" rx="9" ry="7" fill="#8a5be0" stroke="#2b2049" stroke-width="3"/>'
 };
+// Notenzeile. n: Tonname + Wert, z. B. 'e4 f4. g8 | c2', Taktstrich ist |
+const noten = (n, namen) => {
+  const t = n.split(' '), dx = t.length > 5 ? 27 : 46, s = '#1f1540', B = t.length > 5 ? 306 : Math.max(200, 72 + t.length * dx); let x = 68, g = '';
+  for (const k of t) {
+    if (k === '|') { g += `<path d="M${x - 6} 32V80" stroke="${s}" stroke-width="1.5"/>`; x += dx * .55; continue; }
+    const y = 92 - 'cdefg'.indexOf(k[0]) * 6, h = k[1] === '2';
+    g += `${k[0] === 'c' ? `<path d="M${x - 11} 92H${x + 11}" stroke="${s}" stroke-width="1.5"/>` : ''}<ellipse cx="${x}" cy="${y}" rx="7" ry="5" transform="rotate(-20 ${x} ${y})" fill="${h ? '#fff' : s}" stroke="${s}" stroke-width="2"/><path d="M${x + 6.6} ${y - 2}V${y - 38}" stroke="${s}" stroke-width="2"/>${k[1] === '8' ? `<path d="M${x + 6.6} ${y - 38}q2 9 8 13t1 13q2-8-9-14z" fill="${s}"/>` : ''}${k[2] ? `<circle cx="${x + 13}" cy="${y - 3}" r="2.2" fill="${s}"/>` : ''}${namen ? `<text x="${x}" y="118" text-anchor="middle" font-size="15" font-weight="800" fill="#5738ae">${k[0]}</text>` : ''}`;
+    x += k[2] ? dx * 2 : dx;
+  }
+  return `<svg viewBox="0 0 ${B} ${namen ? 124 : 108}" role="img" aria-label="Notenzeile mit Violinschlüssel">${[32, 44, 56, 68, 80].map(y => `<path d="M8 ${y}H${B - 8}" stroke="${s}"/>`).join('')}<path d="M29 74C21 73 21 61 30 61C42 61 42 80 28 80C10 80 10 61 22 51C32 42 36 30 31 20C23 25 23 38 25 49L32 89C33 99 20 100 20 92" fill="none" stroke="${s}" stroke-width="2.8" stroke-linecap="round"/><circle cx="22" cy="92" r="3.2" fill="${s}"/>${g}</svg>`;
+};
+const ODE = ['e4 e4 f4 g4 | g4 f4 e4 d4 |', 'c4 c4 d4 e4 | e4. d8 d2 |', 'e4 e4 f4 g4 | g4 f4 e4 d4 |', 'c4 c4 d4 e4 | d4. c8 c2 |'];
 const fachbild = i => `<svg class="fb" viewBox="0 0 64 64" aria-hidden="true"><g stroke-linejoin="round">${FACHBILD[i]}</g><path d="M54 1l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#ffcd47" stroke="#332452" stroke-width="1.7"/></svg>`;
 const BELBILD = {
   acai: '<path d="M5 30h54Q55 56 32 56T5 30z" fill="#ff994d"/><path d="M5 30Q10 14 32 14T59 30Z" fill="#6b2d8f"/><path d="M32 18Q16 14 18 5Q31 5 32 18Q36 3 48 7Q44 17 32 18" fill="#229978"/><path d="M14 37Q32 45 50 37" stroke="#fff3cd" stroke-width="4" fill="none"/><circle cx="22" cy="24" r="4" fill="#e0405e"/><circle cx="34" cy="21" r="4" fill="#ffd23f"/><circle cx="44" cy="26" r="4" fill="#e0405e"/>',
